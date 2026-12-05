@@ -1,0 +1,7 @@
+model,precision,image_splitting,n_samples,accuracy,latency_median_ms,latency_p90_ms,tokens_per_s,peak_gpu_mem_mib,max_new_tokens,gpu,timestamp
+HuggingFaceTB/SmolVLM-256M-Instruct,fp16,True,500,0.4902,127.3,163.5,36.8,924,16,NVIDIA GeForce RTX 4070,2026-12-05T10:32:13+00:00
+HuggingFaceTB/SmolVLM-256M-Instruct,fp16,False,500,0.3392,57.2,90.4,72.5,523,16,NVIDIA GeForce RTX 4070,2026-12-05T11:30:05+00:00
+HuggingFaceTB/SmolVLM-256M-Instruct,int8,True,500,0.4628,307.1,440.2,14.6,881,16,NVIDIA GeForce RTX 4070,2026-12-05T10:36:28+00:00
+HuggingFaceTB/SmolVLM-500M-Instruct,fp16,True,500,0.5596,137.6,178.6,35.5,1403,16,NVIDIA GeForce RTX 4070,2026-12-05T10:39:09+00:00
+HuggingFaceTB/SmolVLM-500M-Instruct,fp16,False,500,0.419,70.9,109.2,68.3,1002,16,NVIDIA GeForce RTX 4070,2026-12-05T11:31:19+00:00
+HuggingFaceTB/SmolVLM-500M-Instruct,int8,True,500,0.573,354.3,465.3,13.6,1157,16,NVIDIA GeForce RTX 4070,2026-12-05T10:43:42+00:00

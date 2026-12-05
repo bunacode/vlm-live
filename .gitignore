@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+logs/
+.env
+results/predictions/*_smoke.jsonl
+
+# Private planning notes
+docs/finetuning_plan.md
