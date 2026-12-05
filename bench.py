@@ -1,7 +1,7 @@
-"""Benchmark one SmolVLM config (size x precision) on a fixed TextVQA subset.
+"""Benchmark one model config (model x precision) on a fixed TextVQA subset.
 
 Example:
-    python bench.py --model 256m --precision fp16 --limit 20
+    python bench.py --model smolvlm-256m --precision fp16 --limit 20
 """
 
 import argparse
@@ -33,7 +33,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--warmup", type=int, default=5)
     parser.add_argument("--max-new-tokens", type=int, default=16)
     parser.add_argument("--no-image-splitting", action="store_true",
-                        help="one 512 px view per image instead of SmolVLM's default tiling")
+                        help="one 512 px view per image instead of tiling (SmolVLM and LFM only)")
     parser.add_argument("--results-dir", type=Path, default=Path("results"))
     return parser.parse_args()
 

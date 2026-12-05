@@ -1,8 +1,8 @@
 # vlm-live: small vision-language models on a desktop GPU, benchmarked and live
 
-I wanted to know how accurate and how fast the smallest SmolVLM models (256M and 500M parameters) are on a consumer GPU, whether 8-bit quantization helps, and whether the better one can answer questions about a live webcam feed.
+I wanted to know how accurate and how fast the smallest SmolVLM models (256M and 500M parameters) are on a consumer GPU, whether 8-bit quantization helps, how they compare with other small vision-language models, and whether the better one can answer questions about a live webcam feed.
 
-On an RTX 4070, SmolVLM-500M in FP16 scored 56.0 % on a 500-question TextVQA sample with a median latency of 138 ms (179 ms p90, 1.4 GB peak GPU memory). The 256M model scored 49.0 % and was only 10 ms faster. INT8 through bitsandbytes made both models 2.4–2.6× slower (307–354 ms median), saved at most 0.25 GB, and didn't change accuracy beyond the noise of a 500-question sample.
+On an RTX 4070, SmolVLM-500M in FP16 scored 56.0 % on a 500-question TextVQA sample with a median latency of 138 ms (179 ms p90, 1.4 GB peak GPU memory). The 256M model scored 49.0 % and was only 10 ms faster. INT8 through bitsandbytes made both models 2.4–2.6× slower (307–354 ms median), saved at most 0.25 GB, and didn't change accuracy beyond the noise of a 500-question sample. Newer small models do much better on the same questions: LFM2.5-VL-450M scored 71.4 % at 75 ms, and Qwen3.5-2B 78.6 % at 197 ms.
 
 The live demo shows the webcam feed in a window. You type a question in the terminal, or press `n` for a preset one such as "What is the person doing?", and the model answers about the most recent frame. It runs in a background thread, so the video keeps playing. The answer and its latency appear on screen, and each question, answer and frame is logged for later fine-tuning.
 
@@ -23,7 +23,7 @@ Raw data: [`results/results.csv`](results/results.csv). Per-question predictions
 
 ![Accuracy vs latency](results/accuracy_vs_latency.png)
 
-The chart also includes the two runs with image tiling switched off (hollow squares), described below.
+The chart also includes the two SmolVLM runs with image tiling switched off (hollow squares) and three other small VLMs (green and purple), both described below.
 
 ### Recommendation
 
@@ -49,6 +49,23 @@ By default SmolVLM resizes every image to 2048 px on the long side and cuts it i
 Turning tiling off halves the latency and costs 14 to 15 points of accuracy. On TextVQA that's a bad trade: the 500M model without tiling is less accurate than the 256M model with it, and only about 55 ms faster. Most TextVQA questions are about small printed text, which is what the tiles are there to resolve, so this benchmark is close to the worst case for turning them off.
 
 For the live demo the saving is smaller. With sentence-length answers on a 640×480 frame, the 500M model's median answer time went from 211 ms to 144 ms, because generating the longer answer takes the same time either way. I kept tiling on as the default. `live.py --no-image-splitting` switches it off, which may be good enough for questions like "what is the person doing?" that don't depend on fine detail. Measuring that needs desk data.
+
+### Other small VLMs
+
+To see where SmolVLM stands, I ran three newer small models through the same harness: the same 500 questions, prompt, scoring and settings, FP16, each with its own default image handling.
+
+| Model | Parameters | VQA accuracy | Latency median | Latency p90 | Peak GPU memory |
+|---|---:|---:|---:|---:|---:|
+| SmolVLM-500M-Instruct | 507M | 56.0 % | 138 ms | 179 ms | 1403 MiB |
+| [LFM2.5-VL-450M](https://huggingface.co/LiquidAI/LFM2.5-VL-450M) (Liquid AI) | 449M | 71.4 % | 75 ms | 95 ms | 1010 MiB |
+| [Qwen3.5-0.8B](https://huggingface.co/Qwen/Qwen3.5-0.8B) | 853M | 68.5 % | 119 ms | 160 ms | 2367 MiB |
+| [Qwen3.5-2B](https://huggingface.co/Qwen/Qwen3.5-2B) | 2213M | 78.6 % | 197 ms | 244 ms | 5181 MiB |
+
+LFM2.5-VL-450M is smaller than SmolVLM-500M, 15 points more accurate and almost twice as fast. On the questions where one of the two scored 1 and the other 0, LFM2.5 won 89 and SmolVLM 16. The difference is in reading: for "how much for a can of skoal?" SmolVLM answered "3.49" and LFM2.5 "3.82", and for the cigarette brand SmolVLM answered "Honge" and LFM2.5 "honghe". It isn't a formatting effect. All four models give answers of 1 to 2 words on average, and almost none run into the 16-token limit.
+
+Qwen3.5-2B is the most accurate model here and the slowest at FP16, and it needs 5 GB of GPU memory, which is still comfortable on a 12 GB card.
+
+The live demo still defaults to SmolVLM-500M, because none of these models has been tried on desk scenes yet. `live.py --model lfm2.5-450m` runs the Liquid model instead.
 
 ## 2. Live webcam Q&A (phase 2)
 
@@ -104,26 +121,28 @@ conda create -y -n vlm-live python=3.12
 conda activate vlm-live
 pip install -r requirements.txt
 
-# Optional: put model/dataset downloads on a disk with space (~3 GB)
+# Optional: put model/dataset downloads on a disk with space (~10 GB)
 export HF_HOME=/path/to/big/disk/hf
 ```
 
-Phase 1, the benchmark. It runs the 4 required configs and the 2 untiled extras on 500 questions each, then draws the plot. That takes about 20 minutes on a 4070, plus a 1 GB dataset download the first time:
+Phase 1, the benchmark. It runs the 4 SmolVLM configs, the 2 untiled SmolVLM runs and the 3 other models on 500 questions each, then draws the plot. The SmolVLM runs take about 20 minutes on a 4070 and the other three models under 10 minutes together, plus about 9 GB of model downloads and a 1 GB dataset the first time:
 
 ```bash
 bash scripts/run_bench.sh --limit 20   # smoke test: 20 samples per run, results.csv untouched
 bash scripts/run_bench.sh              # full runs -> results/results.csv, results/predictions/*.jsonl
 python scripts/plot.py                 # -> results/accuracy_vs_latency.png (also run by run_bench.sh)
 
-python bench.py --model 500m --precision int8   # a single config
-python bench.py --model 500m --precision fp16 --no-image-splitting
+python bench.py --model smolvlm-500m --precision int8   # a single config
+python bench.py --model smolvlm-500m --precision fp16 --no-image-splitting
+python bench.py --model lfm2.5-450m --precision fp16
 ```
 
 Phase 2, the live demo:
 
 ```bash
 python live.py                              # recommended config, webcam 0
-python live.py --model 500m --precision fp16
+python live.py --model smolvlm-500m --precision fp16
+python live.py --model lfm2.5-450m          # one of the other models
 python live.py --source 1                   # another camera
 python live.py --source clip.mp4            # a video file (looped) instead of a webcam
 python live.py --source photo.jpg           # a still image, for testing without a camera
@@ -138,9 +157,9 @@ Subset. `random.Random(42)` picks 500 question ids from the sorted validation id
 
 Scoring. I used the standard VQA accuracy. Each answer is normalized (lowercase, punctuation, articles, number words, common contractions). A prediction scores min(1, matching human answers / 3), averaged over the 10 subsets that leave out one annotator, as in the official VQA evaluation. My punctuation handling is simpler than the official script's (every punctuation mark becomes a space), and it's applied the same way to predictions and reference answers.
 
-Prompt and generation. Each prompt is the question followed by `"\nAnswer the question using a single word or phrase."` in SmolVLM's chat template. All runs use greedy decoding (`do_sample=False`), `max_new_tokens=16` and batch size 1.
+Prompt and generation. Each prompt is the question followed by `"\nAnswer the question using a single word or phrase."` in each model's chat template. Qwen3.5 is asked to answer without its thinking step (`enable_thinking=False`). All runs use greedy decoding (`do_sample=False`), `max_new_tokens=16` and batch size 1.
 
-Images. The main four runs use the processor defaults. SmolVLM upscales every image to 2048 px on the long side and cuts it into 12 tiles plus one downscaled copy of the whole image, which adds up to 863 prompt tokens per question. Most of the prefill time goes to these tokens; the extra runs above measure what happens without the tiles.
+Images. The main four runs use the processor defaults. SmolVLM upscales every image to 2048 px on the long side and cuts it into 12 tiles plus one downscaled copy of the whole image, which adds up to 863 prompt tokens per question. Most of the prefill time goes to these tokens; the extra runs above measure what happens without the tiles. The other models also use their defaults. LFM2.5-VL tiles large images too, into at most 10 tiles of 512 px. Qwen3.5 doesn't tile; it resizes each image to a pixel budget and cuts it into 16 px patches, so `--no-image-splitting` only applies to SmolVLM and LFM2.5.
 
 Latency is the wall-clock time of `model.generate()`, with `torch.cuda.synchronize()` before and after. That covers image encoding, prefill and decoding, but not JPEG decoding or preprocessing. Each run answers 5 warm-up questions first, which aren't counted, and then times all 500 and reports the median and p90.
 
@@ -155,6 +174,8 @@ INT8 means bitsandbytes `LLM.int8()` (`load_in_8bit=True`) on the linear layers.
 - With 500 questions, the 95 % confidence interval on accuracy is about ±4 points. Differences smaller than that may be noise.
 - TextVQA asks about text in everyday photos. It says something about general vision and reading ability but nothing direct about recognizing what someone is doing at a desk. A desk-scene test set would be needed for that.
 - All latencies come from one GPU and one driver version at batch size 1. They leave out CPU-side image preprocessing, which adds a little time in the live demo.
+- Each model ran with its own default image handling, so the comparison is between models as shipped, not between equal image budgets.
+- All of these models were probably trained on TextVQA's training split, which has questions about similar photos. I haven't checked each one's training data, so the scores may overstate how well they read text in unfamiliar settings.
 - SmolVLM's published TextVQA scores come from lmms-eval, which uses its own prompts. The 256M score here (49.0 %) is close to the published 49.9 %, but the table is best read as a comparison between configs.
 
 ## 6. Next steps

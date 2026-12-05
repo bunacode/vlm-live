@@ -1,4 +1,4 @@
-"""Live webcam question answering with SmolVLM.
+"""Live webcam question answering with a small vision-language model (SmolVLM-500M by default).
 
 Type a question in the terminal; the latest frame is answered in the background
 while the video keeps playing. Keys in the video window:
@@ -7,7 +7,7 @@ while the video keeps playing. Keys in the video window:
     q/Esc  quit
 
 Example:
-    python live.py --model 500m --precision fp16 --source 0
+    python live.py --model smolvlm-500m --precision fp16 --source 0
 """
 
 import argparse
@@ -40,12 +40,12 @@ WHITE, YELLOW, GREEN = (255, 255, 255), (0, 220, 255), (120, 230, 120)
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--model", choices=list(MODEL_IDS), default="500m")
+    parser.add_argument("--model", choices=list(MODEL_IDS), default="smolvlm-500m")
     parser.add_argument("--precision", choices=PRECISIONS, default="fp16")
     parser.add_argument("--source", default="0", help="webcam index, video file or image file")
     parser.add_argument("--max-new-tokens", type=int, default=48)
     parser.add_argument("--no-image-splitting", action="store_true",
-                        help="one 512 px view per frame instead of SmolVLM's default tiling (faster)")
+                        help="one 512 px view per frame instead of tiling (faster; SmolVLM and LFM only)")
     parser.add_argument("--log-dir", type=Path, default=Path("logs"))
     parser.add_argument("--voice", action="store_true", help="enable push-to-talk questions (faster-whisper)")
     parser.add_argument("--speak", action="store_true", help="read answers aloud (pyttsx3 / espeak-ng)")

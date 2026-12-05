@@ -1,4 +1,4 @@
-"""Loading SmolVLM checkpoints and answering one question about one image."""
+"""Loading small vision-language models and answering one question about one image."""
 
 import time
 from dataclasses import dataclass
@@ -7,10 +7,27 @@ import torch
 from PIL import Image
 from transformers import AutoModelForImageTextToText, AutoProcessor, BitsAndBytesConfig
 
-MODEL_IDS = {
-    "256m": "HuggingFaceTB/SmolVLM-256M-Instruct",
-    "500m": "HuggingFaceTB/SmolVLM-500M-Instruct",
+
+@dataclass(frozen=True)
+class ModelSpec:
+    model_id: str
+    # True if the processor can cut the image into tiles (SmolVLM, LFM2-VL). Qwen instead
+    # resizes each image to a pixel budget, so there is nothing to switch off.
+    has_image_splitting: bool
+    # Extra arguments for the chat template. Qwen3.5 thinks before answering unless told not to.
+    chat_template_kwargs: tuple[tuple[str, object], ...] = ()
+
+
+MODELS = {
+    "smolvlm-256m": ModelSpec("HuggingFaceTB/SmolVLM-256M-Instruct", has_image_splitting=True),
+    "smolvlm-500m": ModelSpec("HuggingFaceTB/SmolVLM-500M-Instruct", has_image_splitting=True),
+    "lfm2.5-450m": ModelSpec("LiquidAI/LFM2.5-VL-450M", has_image_splitting=True),
+    "qwen3.5-0.8b": ModelSpec("Qwen/Qwen3.5-0.8B", has_image_splitting=False,
+                              chat_template_kwargs=(("enable_thinking", False),)),
+    "qwen3.5-2b": ModelSpec("Qwen/Qwen3.5-2B", has_image_splitting=False,
+                            chat_template_kwargs=(("enable_thinking", False),)),
 }
+MODEL_IDS = {name: spec.model_id for name, spec in MODELS.items()}
 PRECISIONS = ("fp16", "int8")
 
 
@@ -22,14 +39,18 @@ class Answer:
 
 
 class VisionLanguageModel:
-    def __init__(self, size: str, precision: str, image_splitting: bool = True, device: str = "cuda"):
-        """image_splitting=True is SmolVLM's default: the image is resized to 2048 px on the long
-        side and cut into 512 px tiles plus a global view. False sends a single 512 px view."""
-        if size not in MODEL_IDS:
-            raise ValueError(f"size must be one of {list(MODEL_IDS)}, got {size!r}")
+    def __init__(self, name: str, precision: str, image_splitting: bool = True, device: str = "cuda"):
+        """image_splitting=True keeps each model's default image handling. For SmolVLM that means
+        resizing to 2048 px on the long side and cutting 512 px tiles plus a global view; False
+        sends a single 512 px view. Only models whose processor tiles can switch it off."""
+        if name not in MODELS:
+            raise ValueError(f"model must be one of {list(MODELS)}, got {name!r}")
         if precision not in PRECISIONS:
             raise ValueError(f"precision must be one of {PRECISIONS}, got {precision!r}")
-        self.model_id = MODEL_IDS[size]
+        self.spec = MODELS[name]
+        if not image_splitting and not self.spec.has_image_splitting:
+            raise ValueError(f"{name} doesn't tile images, so image splitting can't be switched off")
+        self.model_id = self.spec.model_id
         self.precision = precision
         self.image_splitting = image_splitting
         self.device = device
@@ -58,9 +79,11 @@ class VisionLanguageModel:
             "role": "user",
             "content": [{"type": "image"}, {"type": "text", "text": question}],
         }]
-        prompt = self.processor.apply_chat_template(messages, add_generation_prompt=True)
-        inputs = self.processor(text=prompt, images=[image], return_tensors="pt",
-                                do_image_splitting=self.image_splitting)
+        prompt = self.processor.apply_chat_template(
+            messages, add_generation_prompt=True, **dict(self.spec.chat_template_kwargs)
+        )
+        image_kwargs = {"do_image_splitting": self.image_splitting} if self.spec.has_image_splitting else {}
+        inputs = self.processor(text=prompt, images=[image], return_tensors="pt", **image_kwargs)
         return inputs.to(self.device, dtype=torch.float16)
 
 
