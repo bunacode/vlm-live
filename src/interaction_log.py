@@ -13,12 +13,11 @@ from src.inference_worker import Reply
 
 
 class InteractionLog:
-    def __init__(self, log_dir: Path, model_id: str, precision: str):
+    def __init__(self, log_dir: Path, precision: str):
         self.log_dir = log_dir
         self.frames_dir = log_dir / "frames"
         self.frames_dir.mkdir(parents=True, exist_ok=True)
         self.jsonl_path = log_dir / "interactions.jsonl"
-        self.model_id = model_id
         self.precision = precision
 
     def record(self, reply: Reply) -> dict:
@@ -39,7 +38,7 @@ class InteractionLog:
             "frame": str(frame_path.relative_to(self.log_dir)),
             "frame_width": width,
             "frame_height": height,
-            "model": self.model_id,
+            "model": reply.model_id,
             "precision": self.precision,
         }
         with self.jsonl_path.open("a") as f:

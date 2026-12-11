@@ -51,6 +51,7 @@ Model keys: `smolvlm-256m`, `smolvlm-500m`, `lfm2.5-450m`, `qwen3.5-0.8b`, `qwen
 | `src/inference_worker.py` | Background thread that runs the model so the video never stalls |
 | `src/interaction_log.py` | Writes each question, answer and frame to `logs/` |
 | `src/voice.py` | Push-to-talk recording, faster-whisper transcription, spoken answers |
+| `src/stream.py` | MJPEG server for `--stream`: browser view, question box and model menu |
 | `scripts/run_bench.sh` | Runs every benchmark config, then the plot |
 | `scripts/plot.py` | Draws `results/accuracy_vs_latency.png` |
 | `results/` | The benchmark results, per-question predictions and the fixed subset ids |
@@ -127,6 +128,15 @@ python live.py --source 1                   # another camera
 python live.py --source clip.mp4            # a video file (looped) instead of a webcam
 python live.py --source photo.jpg           # a still image, for testing without a camera
 python live.py --no-image-splitting         # one 512 px view per frame: faster, less detail (SmolVLM and LFM only)
+python live.py --stream 8090                # no window: watch and ask in a browser at http://127.0.0.1:8090
+```
+
+### In a browser
+
+With `--stream PORT`, `live.py` opens no window and serves the annotated video as MJPEG on `127.0.0.1` (`src/stream.py`). The page has a box for questions and a menu that switches the model while the demo runs. The new model loads in the background thread, and the old one is freed only after the new one is ready. On an RTX 4070 the switch took 12 s for LFM2.5-VL-450M and 37 s for Qwen3.5-2B. The server listens on localhost only, so on a remote machine reach it through an SSH tunnel:
+
+```bash
+ssh -L 8090:localhost:8090 user@gpu-box   # then open http://localhost:8090
 ```
 
 ### Voice

@@ -6,6 +6,9 @@ while the video keeps playing. Keys in the video window:
     v      start / stop recording a spoken question (with --voice)
     q/Esc  quit
 
+With --stream PORT there is no window: open http://127.0.0.1:PORT in a browser
+(over an SSH tunnel when remote) and type questions in the box under the video.
+
 Example:
     python live.py --model smolvlm-500m --precision fp16 --source 0
 """
@@ -22,9 +25,10 @@ import numpy as np
 from PIL import Image
 
 from src.camera import LatestFrameCamera
-from src.inference_worker import InferenceWorker, Question, Reply
+from src.inference_worker import InferenceWorker, ModelSwitch, Question, Reply
 from src.interaction_log import InteractionLog
-from src.models import MODEL_IDS, PRECISIONS, VisionLanguageModel
+from src.stream import MjpegStream
+from src.models import MODEL_IDS, MODELS, PRECISIONS, VisionLanguageModel
 from src.voice import PushToTalk, Speaker
 
 WINDOW_NAME = "vlm-live"
@@ -49,6 +53,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--log-dir", type=Path, default=Path("logs"))
     parser.add_argument("--voice", action="store_true", help="enable push-to-talk questions (faster-whisper)")
     parser.add_argument("--speak", action="store_true", help="read answers aloud (pyttsx3 / espeak-ng)")
+    parser.add_argument("--stream", type=int, metavar="PORT",
+                        help="serve the video on http://127.0.0.1:PORT instead of opening a window")
     parser.add_argument("--mic", default="default", help="ALSA capture device for --voice, e.g. plughw:0,0")
     return parser.parse_args()
 
@@ -134,9 +140,22 @@ def warm_up(model: VisionLanguageModel, max_new_tokens: int) -> None:
 def main() -> None:
     args = parse_args()
     camera = LatestFrameCamera(args.source).start()
-    print(f"Loading {MODEL_IDS[args.model]} ({args.precision})...")
-    model = VisionLanguageModel(args.model, args.precision, image_splitting=not args.no_image_splitting)
-    log = InteractionLog(args.log_dir, model.model_id, args.precision)
+
+    def uses_splitting(name: str) -> bool:
+        # --no-image-splitting only applies to models that tile; Qwen always gets its default.
+        return not (args.no_image_splitting and MODELS[name].has_image_splitting)
+
+    def model_label(name: str) -> str:
+        return f"{name} {args.precision}" + ("" if uses_splitting(name) else " no-split")
+
+    def load_model(name: str) -> VisionLanguageModel:
+        print(f"Loading {MODEL_IDS[name]} ({args.precision})...")
+        model = VisionLanguageModel(name, args.precision, image_splitting=uses_splitting(name))
+        warm_up(model, args.max_new_tokens)
+        return model
+
+    model = load_model(args.model)
+    log = InteractionLog(args.log_dir, args.precision)
 
     speaker = Speaker() if args.speak else None
 
@@ -146,7 +165,6 @@ def main() -> None:
         if speaker:
             speaker.say(reply.answer)
 
-    warm_up(model, args.max_new_tokens)
     worker = InferenceWorker(model, args.max_new_tokens, on_reply).start()
 
     def ask(text: str, source: str, speech_to_text_ms: float | None = None) -> None:
@@ -162,21 +180,40 @@ def main() -> None:
     if args.voice:
         print("Loading faster-whisper (small)...")
         push_to_talk = PushToTalk(lambda text, ms: ask(text, "voice", ms), mic_device=args.mic)
-    help_text = "[n] next preset  " + ("[v] talk  " if push_to_talk else "") + "[q] quit  or type in the terminal"
+    if args.stream:
+        help_text = "type questions below the video or in the terminal"
+    else:
+        help_text = "[n] next preset  " + ("[v] talk  " if push_to_talk else "") + "[q] quit  or type in the terminal"
 
-    model_label = f"{args.model} {args.precision}" + (" no-split" if args.no_image_splitting else "")
     next_preset = 0
     window_shown = False
-    cv2.namedWindow(WINDOW_NAME, cv2.WINDOW_NORMAL)
+
+    def switch_model(name: str) -> None:
+        worker.switch_model(ModelSwitch(name, lambda: load_model(name)))
+
+    stream = None
+    if args.stream:
+        stream = MjpegStream(args.stream, on_question=lambda t: ask(t, "web"), models=list(MODELS),
+                             current_model=lambda: worker.model.name, on_model=switch_model)
+        print(f"Streaming on http://127.0.0.1:{args.stream}")
+    else:
+        cv2.namedWindow(WINDOW_NAME, cv2.WINDOW_NORMAL)
     try:
         while True:
             frame = camera.latest()
             if frame is not None:
                 in_progress, last_reply = worker.status()
-                overlay = draw_overlay(frame, in_progress, last_reply, model_label,
-                                       voice_notice(push_to_talk), help_text)
-                cv2.imshow(WINDOW_NAME, overlay)
-                window_shown = True
+                label = model_label(last_reply.model_name) if last_reply else ""
+                notice = worker.model_notice() or voice_notice(push_to_talk)
+                overlay = draw_overlay(frame, in_progress, last_reply, label, notice, help_text)
+                if stream:
+                    stream.publish(overlay)
+                else:
+                    cv2.imshow(WINDOW_NAME, overlay)
+                    window_shown = True
+            if stream:
+                time.sleep(1 / 15)
+                continue
             key = cv2.waitKey(15) & 0xFF
             if key in (ord("q"), 27) or (window_shown and window_was_closed()):
                 break
@@ -188,7 +225,10 @@ def main() -> None:
     finally:
         worker.stop()
         camera.stop()
-        cv2.destroyAllWindows()
+        if stream:
+            stream.stop()
+        else:
+            cv2.destroyAllWindows()
 
 
 if __name__ == "__main__":

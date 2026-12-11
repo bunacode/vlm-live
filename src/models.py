@@ -48,6 +48,7 @@ class VisionLanguageModel:
         if precision not in PRECISIONS:
             raise ValueError(f"precision must be one of {PRECISIONS}, got {precision!r}")
         self.spec = MODELS[name]
+        self.name = name
         if not image_splitting and not self.spec.has_image_splitting:
             raise ValueError(f"{name} doesn't tile images, so image splitting can't be switched off")
         self.model_id = self.spec.model_id
