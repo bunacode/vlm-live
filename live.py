@@ -8,6 +8,7 @@ while the video keeps playing. Keys in the video window:
 
 With --stream PORT there is no window: open http://127.0.0.1:PORT in a browser
 (over an SSH tunnel when remote) and type questions in the box under the video.
+With --voice the page also has a Talk button: click to start and stop recording on this machine's mic.
 
 Example:
     python live.py --model smolvlm-500m --precision fp16 --source 0
@@ -112,11 +113,11 @@ def read_terminal_questions(on_question) -> None:
             on_question(line.strip())
 
 
-def voice_notice(push_to_talk: PushToTalk | None) -> str | None:
+def voice_notice(push_to_talk: PushToTalk | None, stop_hint: str) -> str | None:
     if push_to_talk is None:
         return None
     if push_to_talk.is_recording:
-        return "RECORDING... press [v] to stop"
+        return f"RECORDING... {stop_hint} to stop"
     if push_to_talk.is_transcribing:
         return "transcribing..."
     return None
@@ -181,7 +182,7 @@ def main() -> None:
         print("Loading faster-whisper (small)...")
         push_to_talk = PushToTalk(lambda text, ms: ask(text, "voice", ms), mic_device=args.mic)
     if args.stream:
-        help_text = "type questions below the video or in the terminal"
+        help_text = "type questions below the video or in the terminal" + (", or click Talk" if push_to_talk else "")
     else:
         help_text = "[n] next preset  " + ("[v] talk  " if push_to_talk else "") + "[q] quit  or type in the terminal"
 
@@ -194,7 +195,8 @@ def main() -> None:
     stream = None
     if args.stream:
         stream = MjpegStream(args.stream, on_question=lambda t: ask(t, "web"), models=list(MODELS),
-                             current_model=lambda: worker.model.name, on_model=switch_model)
+                             current_model=lambda: worker.model.name, on_model=switch_model,
+                              on_talk=push_to_talk.toggle if push_to_talk else None)
         print(f"Streaming on http://127.0.0.1:{args.stream}")
     else:
         cv2.namedWindow(WINDOW_NAME, cv2.WINDOW_NORMAL)
@@ -204,7 +206,7 @@ def main() -> None:
             if frame is not None:
                 in_progress, last_reply = worker.status()
                 label = model_label(last_reply.model_name) if last_reply else ""
-                notice = worker.model_notice() or voice_notice(push_to_talk)
+                notice = worker.model_notice() or voice_notice(push_to_talk, "click Talk" if stream else "press [v]")
                 overlay = draw_overlay(frame, in_progress, last_reply, label, notice, help_text)
                 if stream:
                     stream.publish(overlay)

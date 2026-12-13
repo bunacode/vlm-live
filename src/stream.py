@@ -7,6 +7,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import cv2
 import numpy as np
 
+TALK_BUTTON = '<button type="button" id="t" style="padding:10px 16px;font-size:16px">Talk</button>'
+
 PAGE = """<!doctype html><title>vlm-live</title>
 <body style="margin:0;background:#111;font:16px sans-serif">
 <img src="/video" style="display:block;max-width:100%;max-height:85vh;margin:auto">
@@ -14,7 +16,7 @@ PAGE = """<!doctype html><title>vlm-live</title>
 <select id="m" title="model" style="padding:10px;font-size:16px">{options}</select>
 <input id="q" autofocus autocomplete="off" placeholder="Ask about the current frame, press Enter"
  style="flex:1;padding:10px;font-size:16px">
-<button style="padding:10px 16px;font-size:16px">Ask</button></form>
+<button style="padding:10px 16px;font-size:16px">Ask</button>{talk_button}</form>
 <script>
 f.onsubmit = e => {
   e.preventDefault();
@@ -23,12 +25,14 @@ f.onsubmit = e => {
   q.value = "";
 };
 m.onchange = () => fetch("/model", {method: "POST", body: m.value});
+if (window.t) t.onclick = () => fetch("/talk", {method: "POST"});
 </script></body>"""
 
 
 class MjpegStream:
     def __init__(self, port: int, on_question: Callable[[str], None], models: list[str],
-                 current_model: Callable[[], str], on_model: Callable[[str], None], host: str = "127.0.0.1"):
+                 current_model: Callable[[], str], on_model: Callable[[str], None],
+                 on_talk: Callable[[], None] | None = None, host: str = "127.0.0.1"):
         self._jpeg: bytes | None = None
         self._new_frame = threading.Condition()
         stream = self
@@ -43,6 +47,8 @@ class MjpegStream:
                     on_question(text)
                 elif self.path == "/model" and text in models:
                     on_model(text)
+                elif self.path == "/talk" and on_talk:
+                    on_talk()
                 else:
                     self.send_error(400)
                     return
@@ -57,7 +63,8 @@ class MjpegStream:
                     current = current_model()
                     options = "".join(f'<option{" selected" if name == current else ""}>{name}</option>'
                                       for name in models)
-                    self.wfile.write(PAGE.replace("{options}", options).encode())
+                    page = PAGE.replace("{options}", options).replace("{talk_button}", TALK_BUTTON if on_talk else "")
+                    self.wfile.write(page.encode())
                     return
                 self.send_response(200)
                 self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
